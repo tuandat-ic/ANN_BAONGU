@@ -1,0 +1,265 @@
+# ====================================
+# 1. TRAINING MODEL
+# ====================================
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from keras.models import Sequential, load_model
+from keras.layers import Dense
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler, LabelEncoder
+from sklearn.metrics import mean_absolute_percentage_error
+import joblib
+
+import tensorflow as tf
+from tensorflow import keras
+
+# Tải dữ liệu Abalone
+url = "https://archive.ics.uci.edu/ml/machine-learning-databases/abalone/abalone.data"
+columns = ['Sex','Length','Diameter','Height','WholeWeight',
+           'ShuckedWeight','VisceraWeight','ShellWeight','Rings']
+df = pd.read_csv(url, names=columns)
+
+# Tiền xử lý dữ liệu
+le = LabelEncoder()
+df['Sex'] = le.fit_transform(df['Sex'])
+
+X = df.drop("Rings", axis=1).values
+y = df["Rings"].values
+
+# Chuẩn hóa dữ liệu
+scaler = StandardScaler()
+X = scaler.fit_transform(X)
+
+# Chia train/test
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# Xây dựng mô hình ANN
+model = Sequential([
+    Dense(64, activation='relu', input_shape=(X_train.shape[1],)),
+    Dense(32, activation='relu'),
+    Dense(1)
+])
+
+# Compile
+model.compile(optimizer='adam', loss='mse', metrics=['mae'])
+
+# Huấn luyện
+history = model.fit(X_train, y_train,
+                    epochs=20,
+                    batch_size=32,
+                    validation_data=(X_test, y_test),
+                    verbose=1)
+
+# Đánh giá
+loss, mae = model.evaluate(X_test, y_test, verbose=0)
+y_pred = model.predict(X_test).flatten()
+
+mape = mean_absolute_percentage_error(y_test, y_pred)
+accuracy = 100 - mape*100
+
+print(f"\nTest Loss (MSE): {loss:.4f}")
+print(f"Test MAE: {mae:.4f}")
+print(f"MAPE: {mape*100:.2f}%")
+print(f"Độ chính xác ước tính: {accuracy:.2f}%")
+
+# Vẽ biểu đồ Loss và MAE
+plt.figure(figsize=(12,5))
+
+plt.subplot(1,2,1)
+plt.plot(history.history['loss'], label="Train Loss")
+plt.plot(history.history['val_loss'], label="Val Loss")
+plt.xlabel("Epochs")
+plt.ylabel("MSE")
+plt.title("Loss (MSE)")
+plt.legend()
+
+plt.subplot(1,2,2)
+plt.plot(history.history['mae'], label="Train MAE")
+plt.plot(history.history['val_mae'], label="Val MAE")
+plt.xlabel("Epochs")
+plt.ylabel("MAE")
+plt.title("MAE")
+plt.legend()
+
+plt.show()
+
+# Lưu model và scaler
+model.save('final_model.keras')
+joblib.dump(scaler, "scaler.pkl")
+print("✅ Đã lưu model và scaler thành công!")
+
+# ====================================
+# 2. GIAO DIỆN PREDICTION
+# ====================================
+import ipywidgets as widgets
+from IPython.display import display, HTML, clear_output
+import numpy as np
+from keras.models import load_model
+import joblib
+
+# Load model & scaler
+try:
+    model = load_model("final_model.keras")
+    scaler = joblib.load("scaler.pkl")
+    print("✅ Model & Scaler đã sẵn sàng!")
+except:
+    model = None
+    scaler = None
+    print("⚠️ Chưa có model hoặc scaler!")
+
+# ==========================
+# CSS giao diện
+# ==========================
+style = """
+<style>
+.main-container {
+    font-family: Arial, sans-serif;
+    background-color: #f0f2f5;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+}
+.panel {
+    background-color: white;
+    padding: 25px;
+    border-radius: 10px;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+}
+.title-app {
+    font-size: 1.8em;
+    font-weight: bold;
+    color: #004d40;
+    text-align: center;
+    margin-bottom: 25px;
+}
+.subtitle {
+    font-size: 1.2em;
+    font-weight: bold;
+    color: #00796b;
+    border-bottom: 2px solid #e0e0e0;
+    padding-bottom: 10px;
+    margin-bottom: 20px;
+}
+.prediction-age {
+    font-size: 1.5em;
+    color: #333;
+    font-weight: bold;
+    text-align: center;
+    margin-top: 10px;
+}
+.widget-label {
+    font-weight: bold;
+    color: #555;
+}
+.prediction-box {
+    text-align: center;
+    padding: 20px;
+    background-color: #e8f5e9;
+    border-radius: 8px;
+    border: 1px dashed #4caf50;
+}
+</style>
+"""
+display(HTML(style))
+
+# ==========================
+# Left Panel: Nhập thông số
+# ==========================
+title_app = widgets.HTML('<div class="title-app">Ứng dụng Dự đoán Tuổi Bào ngư</div>')
+subtitle_input = widgets.HTML('<div class="subtitle">Nhập thông số</div>')
+
+gender_label = widgets.HTML('<span class="widget-label">Giới tính</span>')
+gender_radio = widgets.RadioButtons(
+    options=[('Female (F)', 0), ('Infant (I)', 1), ('Male (M)', 2)],
+    value=0, description=''
+)
+
+length_slider = widgets.FloatSlider(value=0.45, min=0, max=1, step=0.001,
+    description='Chiều dài', readout_format='.3f')
+diameter_slider = widgets.FloatSlider(value=0.355, min=0, max=1, step=0.001,
+    description='Đường kính', readout_format='.3f')
+height_slider = widgets.FloatSlider(value=0.105, min=0, max=0.5, step=0.001,
+    description='Chiều cao', readout_format='.3f')
+total_weight_slider = widgets.FloatSlider(value=0.479, min=0, max=3, step=0.001,
+    description='Tổng TL', readout_format='.3f')
+meat_weight_slider = widgets.FloatSlider(value=0.227, min=0, max=1.5, step=0.001,
+    description='Thịt', readout_format='.3f')
+viscera_weight_slider = widgets.FloatSlider(value=0.124, min=0, max=0.5, step=0.001,
+    description='Nội tạng', readout_format='.3f')
+shell_weight_slider = widgets.FloatSlider(value=0.14, min=0, max=1, step=0.001,
+    description='Vỏ', readout_format='.3f')
+
+# Nút dự đoán
+predict_button = widgets.Button(
+    description='Dự đoán Tuổi',
+    button_style='success',
+    tooltip='Bấm để dự đoán tuổi bào ngư'
+)
+
+# ==========================
+# Right Panel: Kết quả
+# ==========================
+subtitle_output = widgets.HTML('<div class="subtitle">Kết quả Dự đoán</div>')
+prediction_output = widgets.Output()
+
+# ==========================
+# Hàm dự đoán
+# ==========================
+def on_predict_button_clicked(b):
+    with prediction_output:
+        clear_output()
+
+        if model is None or scaler is None:
+            display(HTML("<p style='color:red;'>⚠️ Chưa có model hoặc scaler!</p>"))
+            return
+
+        try:
+            features = np.array([[gender_radio.value,
+                                  length_slider.value,
+                                  diameter_slider.value,
+                                  height_slider.value,
+                                  total_weight_slider.value,
+                                  meat_weight_slider.value,
+                                  viscera_weight_slider.value,
+                                  shell_weight_slider.value]])
+
+            features_scaled = scaler.transform(features)
+            pred_ring = model.predict(features_scaled, verbose=0)[0][0]
+            pred_age = pred_ring + 1.5
+
+            display(HTML(f"""
+            <div class="prediction-box">
+                <div style="font-size:1.3em; color:#00796b;"><b>Số vòng (Rings):</b> {pred_ring:.2f}</div>
+                <div class="prediction-age">Tuổi ước tính: <b>{pred_age:.2f} năm</b></div>
+            </div>
+            """))
+        except Exception as e:
+            display(HTML(f"<p style='color:red;'>Lỗi: {e}</p>"))
+
+predict_button.on_click(on_predict_button_clicked)
+
+# ==========================
+# Bố cục giao diện
+# ==========================
+left_panel_content = widgets.VBox([
+    subtitle_input,
+    gender_label, gender_radio,
+    length_slider, diameter_slider, height_slider,
+    total_weight_slider, meat_weight_slider,
+    viscera_weight_slider, shell_weight_slider,
+    widgets.HBox([widgets.Label(value="", layout=widgets.Layout(flex='1')), predict_button])
+], layout=widgets.Layout(width='48%', padding='15px', border='1px solid #e0e0e0'))
+
+right_panel_content = widgets.VBox([
+    subtitle_output,
+    prediction_output
+], layout=widgets.Layout(width='48%', padding='15px', border='1px solid #e0e0e0'))
+
+main_container = widgets.HBox([left_panel_content, right_panel_content],
+                              layout=widgets.Layout(justify_content='space-between'))
+full_app = widgets.VBox([title_app, main_container], layout=widgets.Layout(width='100%'))
+
+display(full_app)
